@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flowchart Taskboard + Timer (Single‑file)</title>
+<style>
+:root{--bg:#0b0e11;--card:#141a22;--ink:#e8eef7;--muted:#9fb3c8;--accent:#0b5fff;--ok:#21c27a;--warn:#ffb020;--danger:#ff5870}
+*{box-sizing:border-box} body{margin:0;font-family:system-ui,Segoe UI,Roboto,Arial;background:var(--bg);color:var(--ink)}
+.wrap{max-width:1000px;margin:0 auto;padding:14px} h1{font-size:20px;margin:8px 0}
+.card{background:var(--card);border:1px solid #1f2732;border-radius:12px;padding:14px}
+.row{display:flex;gap:8px;align-items:center} .row.wrap{flex-wrap:wrap}
+input[type=text],select{background:#0e131a;border:1px solid #1f2732;color:var(--ink);border-radius:10px;padding:10px}
+input[type=text]{width:100%} button{background:#0e2a66;border:1px solid #18439e;color:#eaf1ff;padding:10px 12px;border-radius:10px;cursor:pointer}
+button.ghost{background:transparent;border-color:#2b3a4f;color:var(--muted)} button.ok{background:#0f3a2c;border-color:#196a51}
+button.warn{background:#4a2d00;border-color:#8a5a0e} button.danger{background:#5c1320;border-color:#9a1f34}
+.columns{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px} @media(max-width:900px){.columns{grid-template-columns:1fr}}
+ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px} li{display:flex;gap:8px;align-items:center;background:#0f1319;border:1px solid #1d2734;padding:10px;border-radius:10px}
+li.done{opacity:.6;text-decoration:line-through} .meta{margin-left:auto;color:var(--muted);font-size:12px}
+.badge{padding:2px 6px;border:1px solid #33445c;border-radius:6px;color:#b8c7db;font-size:11px}
+.mono{font-family:ui-monospace,Consolas,Menlo,monospace} .big{font-size:28px;font-variant-numeric:tabular-nums}
+.seq{display:flex;gap:6px;flex-wrap:wrap}.chip{padding:6px 8px;border-radius:8px;border:1px solid #31425b}.chip.active{background:#0b3069;border-color:#2453a8}
+</style>
+<body><div class="wrap">
+<header class="row wrap"><h1>Flowchart Taskboard + Timer</h1><span class="badge">Single file • Offline</span></header>
+
+<section class="card" style="margin-bottom:12px">
+  <div class="row wrap">
+    <input id="q" type="text" placeholder="Search tasks…">
+    <label class="row"><input type="checkbox" id="showCompleted"> <span>Show completed</span></label>
+    <button id="archiveBtn" class="ghost">Archive completed</button>
+    <button id="exportBtn">Export</button>
+    <label class="row"><input id="importFile" type="file" accept="application/json" style="display:none">
+      <button id="importBtn" class="ghost">Import</button></label>
+  </div>
+  <div class="card" style="margin-top:12px">
+    <h3 style="margin:0 0 8px 0">Add a task</h3>
+    <div class="row wrap">
+      <input id="newTask" type="text" placeholder="e.g., email Jim re: Link Crew">
+      <select id="forceCat">
+        <option value="">Auto‑sort</option>
+        <option value="cleaning">Cleaning</option>
+        <option value="grading">Grading</option>
+        <option value="emails">Emails & Supplies</option>
+        <option value="plans">Plans & Research</option>
+      </select>
+      <button id="addBtn">Add</button>
+    </div>
+    <div class="badge" style="margin-top:8px">Tip: prefix with <span class="mono">plans:</span>, <span class="mono">grading:</span>, <span class="mono">emails:</span>, or <span class="mono">cleaning:</span> to force a category</div>
+  </div>
+</section>
+
+<section class="columns">
+  <div class="card"><h3>Cleaning</h3><ul id="list-cleaning"></ul></div>
+  <div class="card"><h3>Grading</h3><ul id="list-grading"></ul></div>
+  <div class="card"><h3>Emails & Supplies</h3><ul id="list-emails"></ul></div>
+  <div class="card"><h3>Plans & Research</h3><ul id="list-plans"></ul></div>
+</section>
+
+<section class="card" style="margin-top:12px">
+  <h3 style="margin-top:0">Custom Timer</h3>
+  <div class="row"><div class="big mono" id="clock">05:00</div><span id="blockLabel" class="badge">Cleaning • Block 1/8</span></div>
+  <div class="seq" id="seqView"></div>
+  <div class="row" style="margin-top:6px">
+    <button id="startBtn" class="ok">Start</button>
+    <button id="pauseBtn" class="warn">Pause</button>
+    <button id="nextBtn">Next</button>
+    <button id="prevBtn" class="ghost">Prev</button>
+    <button id="resetBtn" class="danger">Reset</button>
+    <label class="row"><input type="checkbox" id="autoPull"> <span>Auto‑pull top task</span></label>
+  </div>
+  <div id="nowTask" class="badge" style="margin-top:6px">No active task.</div>
+  <p class="badge">Sequence <span class="mono">1,2,3,4,2,1,4,3</span> • Durations <span class="mono">[5,5,5,5,10,10,10,10]m</span> • 1=Cleaning, 2=Grading, 3=Emails, 4=Plans.</p>
+</section>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', ()=>{
+// ---- storage
+const STORE_KEY='flow_tasks_sf_v1', RULES_KEY='flow_rules_sf_v1';
+let tasks=[], rules={
+  cleaning:['clean','wipe','shelf','whiteboard','organize','tidy','label','bookshelf','desk','clear off','put away'],
+  grading:['grade','quiz','test','rubric','score','scores','attendance','absence','i-ready','graph'],
+  emails:['email','reply','order','buy','amazon','printer','vista','request','bill','pay','check on'],
+  plans:['plan','agenda','warm-up','warm up','seating chart','syllabus','watercolors','research','read','meet','learn the rules']
+};
+function save(){localStorage.setItem(STORE_KEY,JSON.stringify(tasks));localStorage.setItem(RULES_KEY,JSON.stringify(rules));}
+function load(){tasks=JSON.parse(localStorage.getItem(STORE_KEY)||'[]'); try{const r=JSON.parse(localStorage.getItem(RULES_KEY)||'{}'); if(Object.keys(r).length) rules=r;}catch(e){}}
+function uid(){return Math.random().toString(36).slice(2,10)}
+
+// ---- categorize
+function forcePrefix(txt){const m=txt.toLowerCase().match(/^(cleaning|grading|emails|plans)\s*:\s*(.+)$/);return m?{cat:m[1],text:m[2]}:null}
+function keywordCategory(t){t=t.toLowerCase();const c={cleaning:0,grading:0,emails:0,plans:0}; for(const [cat,keys] of Object.entries(rules)){for(const k of keys){if(t.includes(k)) c[cat]++;}} let best='plans',max=-1; for(const [k,v] of Object.entries(c)){if(v>max){max=v;best=k}} return max>0?best:'plans'}
+function addTask(raw, forced=''){ if(!raw.trim()) return; let text=raw.trim(), cat=forced||''; const f=forcePrefix(text); if(f){cat=f.cat;text=f.text} if(!cat) cat=keywordCategory(text);
+  if(tasks.some(t=>!t.archived && t.text.toLowerCase()===text.toLowerCase() && t.category===cat)) return;
+  tasks.unshift({id:uid(),text,category:cat,done:false,archived:false,createdAt:Date.now()}); save(); render();
+}
+function toggleDone(id){const t=tasks.find(x=>x.id===id); if(!t) return; t.done=!t.done; save(); render();}
+function removeTask(id){tasks=tasks.filter(x=>x.id!==id); save(); render();}
+function moveTask(id,newCat){const t=tasks.find(x=>x.id===id); if(!t) return; // learn a couple tokens
+  rules[newCat]=Array.from(new Set([...(rules[newCat]||[]),...t.text.toLowerCase().split(/\W+/).filter(w=>w.length>3).slice(0,2)]));
+  t.category=newCat; save(); render();}
+function archiveCompleted(){tasks.forEach(t=>{if(t.done)t.archived=true}); save(); render();}
+
+// ---- render
+const lists={cleaning:$('#list-cleaning'),grading:$('#list-grading'),emails:$('#list-emails'),plans:$('#list-plans')};
+const showCompletedEl=$('#showCompleted'), qEl=$('#q');
+function $(q){return document.querySelector(q)}
+function taskItem(t){const li=document.createElement('li'); li.className=t.done?'done':''; const cb=document.createElement('input'); cb.type='checkbox'; cb.checked=t.done; cb.onchange=()=>toggleDone(t.id);
+  const span=document.createElement('span'); span.textContent=t.text; span.style.wordBreak='break-word';
+  const sel=document.createElement('select'); ['cleaning','grading','emails','plans'].forEach(c=>{const o=document.createElement('option'); o.value=c; o.textContent=c[0].toUpperCase()+c.slice(1); if(c===t.category)o.selected=true; sel.appendChild(o)});
+  sel.onchange=e=>moveTask(t.id,e.target.value);
+  const meta=document.createElement('span'); meta.className='meta'; meta.textContent=new Date(t.createdAt).toLocaleDateString();
+  const del=document.createElement('button'); del.className='ghost'; del.textContent='Remove'; del.onclick=()=>removeTask(t.id);
+  li.append(cb,span,sel,meta,del); return li;}
+function render(){
+  for(const k of Object.keys(lists)) lists[k].innerHTML='';
+  const show=showCompletedEl.checked, q=(qEl.value||'').toLowerCase();
+  tasks.filter(t=>!t.archived).filter(t=>show||!t.done).filter(t=>t.text.toLowerCase().includes(q)).forEach(t=>lists[t.category].appendChild(taskItem(t)));
+  renderNowTask();
+}
+
+// ---- UI
+$('#addBtn').onclick=()=>{addTask($('#newTask').value,$('#forceCat').value); $('#newTask').value=''; $('#forceCat').value='';};
+$('#archiveBtn').onclick=archiveCompleted; $('#importBtn').onclick=()=>$('#importFile').click();
+$('#importFile').onchange=(e)=>{const f=e.target.files[0]; if(!f)return; const fr=new FileReader(); fr.onload=()=>{try{const p=JSON.parse(fr.result); if(p.tasks)tasks=p.tasks; if(p.rules)rules=p.rules; save(); render();}catch(err){alert('Import failed: '+err.message)}}; fr.readAsText(f);};
+$('#exportBtn').onclick=()=>{const blob=new Blob([JSON.stringify({tasks,rules},null,2)],{type:'application/json'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url;a.download='flow_tasks_export.json'; document.body.appendChild(a); a.click(); setTimeout(()=>{document.body.removeChild(a);URL.revokeObjectURL(url)},0);}
+qEl.oninput=render; showCompletedEl.onchange=render;
+
+// ---- timer
+const CAT_MAP={1:'cleaning',2:'grading',3:'emails',4:'plans'}, seq=[1,2,3,4,2,1,4,3], mins=[5,5,5,5,10,10,10,10];
+let idx=0, remaining=mins[0]*60, running=false, raf=null, last=null;
+const clock=$('#clock'), label=$('#blockLabel'), seqView=$('#seqView'), autoPullEl=$('#autoPull'), nowTask=$('#nowTask');
+function mmss(s){const m=Math.floor(s/60),sec=Math.floor(s%60);return String(m).padStart(2,'0')+':'+String(sec).padStart(2,'0')}
+function labelFor(i){const c=CAT_MAP[seq[i]];return c[0].toUpperCase()+c.slice(1)}
+function renderSeq(){seqView.innerHTML=''; seq.forEach((n,i)=>{const d=document.createElement('div'); d.className='chip'+(i===idx?' active':''); d.textContent=`${i+1}. ${labelFor(i)} (${mins[i]}m)`; seqView.appendChild(d)})}
+function beep(){try{const ctx=new (window.AudioContext||window.webkitAudioContext)(),o=ctx.createOscillator(),g=ctx.createGain();o.type='sine';o.frequency.value=880;o.connect(g);g.connect(ctx.destination);o.start();g.gain.setValueAtTime(0.2,ctx.currentTime);g.gain.exponentialRampToValueAtTime(0.0001,ctx.currentTime+0.25);o.stop(ctx.currentTime+0.3);}catch(e){}}
+function autoPullTask(){if(!autoPullEl.checked){nowTask.textContent='';return} const cat=CAT_MAP[seq[idx]]; const t=tasks.find(t=>!t.archived && !t.done && t.category===cat); nowTask.textContent=t?`Now: ${t.text}`:`No active task in ${cat}.`}
+function update(){clock.textContent=mmss(remaining); label.textContent=`${labelFor(idx)} • Block ${idx+1}/8`; renderSeq()}
+function tick(ts){if(!running){last=null;return} if(!last) last=ts; const dt=(ts-last)/1000; last=ts; remaining-=dt; if(remaining<=0){remaining=0;update();beep();nextBlock();return} update(); raf=requestAnimationFrame(tick)}
+function start(){if(running)return; running=true; raf=requestAnimationFrame(tick)}
+function pause(){running=false; if(raf) cancelAnimationFrame(raf)}
+function reset(){pause(); idx=0; remaining=mins[0]*60; update(); autoPullTask()}
+function nextBlock(){pause(); idx=(idx+1)%seq.length; remaining=mins[idx]*60; update(); autoPullTask(); start()}
+function prevBlock(){pause(); idx=(idx-1+seq.length)%seq.length; remaining=mins[idx]*60; update(); autoPullTask()}
+$('#startBtn').onclick=start; $('#pauseBtn').onclick=pause; $('#nextBtn').onclick=nextBlock; $('#prevBtn').onclick=prevBlock; $('#resetBtn').onclick=reset;
+
+// boot
+load(); update(); render();
+});
+</script>
+</body></html>
