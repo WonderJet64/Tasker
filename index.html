@@ -11,9 +11,32 @@ input[type=text],select{background:#0e131a;border:1px solid #1f2732;color:var(--
 input[type=text]{width:100%} button{background:#0e2a66;border:1px solid #18439e;color:#eaf1ff;padding:10px 12px;border-radius:10px;cursor:pointer}
 button.ghost{background:transparent;border-color:#2b3a4f;color:var(--muted)} button.ok{background:#0f3a2c;border-color:#196a51}
 button.warn{background:#4a2d00;border-color:#8a5a0e} button.danger{background:#5c1320;border-color:#9a1f34}
-.columns{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px} @media(max-width:900px){.columns{grid-template-columns:1fr}}
-ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px} li{display:flex;gap:8px;align-items:center;background:#0f1319;border:1px solid #1d2734;padding:10px;border-radius:10px}
-li.done{opacity:.6;text-decoration:line-through} .meta{margin-left:auto;color:var(--muted);font-size:12px}
+/* columns a bit wider so rows don't squish */
+.columns{display:grid;grid-template-columns:repeat(4,minmax(260px,1fr));gap:12px}
+@media(max-width:900px){.columns{grid-template-columns:1fr}}
+
+ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+
+/* task row as grid: checkbox | text | select | date | remove */
+li{
+  display:grid;
+  grid-template-columns:22px 1fr auto auto auto;
+  align-items:center;
+  gap:10px;
+  background:#0f1319;
+  border:1px solid #1d2734;
+  padding:10px;
+  border-radius:10px;
+}
+li.done{opacity:.6;text-decoration:line-through}
+
+/* let text use space and wrap by words */
+li span{
+  min-width:0;
+  white-space:normal;
+  word-break:normal;
+  overflow-wrap:anywhere;
+}
 .badge{padding:2px 6px;border:1px solid #33445c;border-radius:6px;color:#b8c7db;font-size:11px}
 .mono{font-family:ui-monospace,Consolas,Menlo,monospace} .big{font-size:28px;font-variant-numeric:tabular-nums}
 .seq{display:flex;gap:6px;flex-wrap:wrap}.chip{padding:6px 8px;border-radius:8px;border:1px solid #31425b}.chip.active{background:#0b3069;border-color:#2453a8}
@@ -104,7 +127,7 @@ const lists={cleaning:$('#list-cleaning'),grading:$('#list-grading'),emails:$('#
 const showCompletedEl=$('#showCompleted'), qEl=$('#q');
 function $(q){return document.querySelector(q)}
 function taskItem(t){const li=document.createElement('li'); li.className=t.done?'done':''; const cb=document.createElement('input'); cb.type='checkbox'; cb.checked=t.done; cb.onchange=()=>toggleDone(t.id);
-  const span=document.createElement('span'); span.textContent=t.text; span.style.wordBreak='break-word';
+  const span=document.createElement('span'); span.textContent=t.text; 
   const sel=document.createElement('select'); ['cleaning','grading','emails','plans'].forEach(c=>{const o=document.createElement('option'); o.value=c; o.textContent=c[0].toUpperCase()+c.slice(1); if(c===t.category)o.selected=true; sel.appendChild(o)});
   sel.onchange=e=>moveTask(t.id,e.target.value);
   const meta=document.createElement('span'); meta.className='meta'; meta.textContent=new Date(t.createdAt).toLocaleDateString();
@@ -147,3 +170,4 @@ load(); update(); render();
 });
 </script>
 </body></html>
+
